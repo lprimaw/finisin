@@ -1,5 +1,5 @@
 /* Finisin — service worker: app tetap terbuka saat sinyal jelek. */
-const VERSION = 'finisin-v1';
+const VERSION = 'finisin-v2';
 const SHELL = ['./', './index.html', './config.js', './manifest.webmanifest', './js/plan.js', './js/exercises.js', './js/figure3d.js', './js/store.js', './js/app.js', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 const CDN = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 

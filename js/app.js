@@ -23,7 +23,15 @@
   const isRunK = k => k === 'run' || k === 'long' || k === 'q' || k === 'test' || k === 'race';
   const curWeekIdx = () => { const P = getPlan(); return clamp(Math.floor(diffD(TODAY, P.start) / 7), 0, P.N - 1); };
   const itemKm = (it, d) => { const l = logMap()[key(d)]; return l && l.km != null && isRunK(it.k) ? Number(l.km) : (it.km || 0); };
-  const weekDone = wk => { let a = 0; for (const x of wk.days) for (const it of x.items) if (isRunK(it.k) && doneMap()[it.id]) a += itemKm(it, x.d); return Math.round(a * 10) / 10; };
+  const weekDone = wk => {
+    let a = 0; const L = logMap();
+    for (const x of wk.days) {
+      const runs = x.items.filter(it => isRunK(it.k));
+      if (runs.length) { for (const it of runs) if (doneMap()[it.id]) a += itemKm(it, x.d); }
+      else { const lg = L[key(x.d)]; if (lg && lg.km) a += Number(lg.km) || 0; } // lari di luar jadwal tetap dihitung
+    }
+    return Math.round(a * 10) / 10;
+  };
 
   /* ---------- layar ---------- */
   function showScreen(n) {
