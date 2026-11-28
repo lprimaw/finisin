@@ -321,28 +321,55 @@
   function renderProgress() {
     const P = getPlan(), wi = curWeekIdx();
     let total = 0, doneN = 0, kmDone = 0, bestLong = 0;
-    const rows = [];
+    const planned = {}; // tanggal → nama sesi lari di program
     for (const wk of P.weeks) for (const x of wk.days) for (const it of x.items) {
       if (it.k === 'rest') continue;
+      if (isRunK(it.k)) planned[key(x.d)] = it.t;
       if (diffD(x.d, TODAY) <= 0) total++;
-      if (doneMap()[it.id]) { doneN++; if (isRunK(it.k)) { const km = itemKm(it, x.d); kmDone += km; if (it.k === 'long' || it.k === 'test' || it.k === 'race') bestLong = Math.max(bestLong, km); const l = logMap()[key(x.d)]; rows.push({ d: x.d, t: it.t, km, sec: l && l.sec }); } }
+      if (doneMap()[it.id]) { doneN++; if (isRunK(it.k)) { const km = itemKm(it, x.d); kmDone += km; if (it.k === 'long' || it.k === 'test' || it.k === 'race') bestLong = Math.max(bestLong, km); } }
     }
+    // semua catatan lari, termasuk sebelum program & di luar jadwal
+    const L = logMap(), pStart = key(P.start);
+    const rows = Object.keys(L).filter(k => L[k] && Number(L[k].km) > 0).sort().map(k => ({ k, d: pd(k), km: Number(L[k].km), sec: L[k].sec, n: L[k].n || 1, t: planned[k] || (k < pStart ? 'Sebelum program' : 'Lari tambahan'), src: L[k].src }));
+    for (const r of rows) if (r.k >= pStart && !planned[r.k]) kmDone += r.km; // lari tambahan di program
+    const histKm = rows.reduce((s, r) => s + r.km, 0), histN = rows.reduce((s, r) => s + r.n, 0);
+    const farthest = rows.reduce((m, r) => r.km > m.km ? r : m, { km: 0 });
+    const months = {}; for (const r of rows) { const m = r.k.slice(0, 7); months[m] = (months[m] || 0) + r.km; }
+    const mKeys = (() => { if (!rows.length) return []; const out = []; let [y, m] = rows[0].k.split('-').map(Number); const [y2, m2] = [TODAY.getFullYear(), TODAY.getMonth() + 1]; while (y < y2 || (y === y2 && m <= m2)) { out.push(`${y}-${String(m).padStart(2, '0')}`); m++; if (m > 12) { m = 1; y++; } } return out.slice(-18); })();
     const pct = total ? Math.round(doneN / total * 100) : 0;
     const wkDone = P.weeks.map((wk, i) => i <= wi ? weekDone(wk) : null);
     const pc = P.paces;
     $('#v-progres').innerHTML = `
       <div class="tiles">
         <div class="tile"><span>Sesi selesai</span><b>${pct}<small>%</small></b><span>${doneN} dari ${total} sampai hari ini</span></div>
-        <div class="tile"><span>Km tercatat</span><b>${nf(Math.round(kmDone * 10) / 10)}<small> km</small></b></div>
-        <div class="tile"><span>Long run terjauh</span><b>${nf(bestLong || Number(prof().level.longest) || 0)}<small> km</small></b><span>${bestLong ? 'di program ini' : 'sebelum program'}</span></div>
+        <div class="tile"><span>Km di program</span><b>${nf(Math.round(kmDone * 10) / 10)}<small> km</small></b><span>${histKm ? 'total riwayat ' + nf(Math.round(histKm * 10) / 10) + ' km' : ''}</span></div>
+        <div class="tile"><span>Lari terjauh</span><b>${nf(Math.round((Math.max(bestLong, farthest.km) || Number(prof().level.longest) || 0) * 10) / 10)}<small> km</small></b><span>${farthest.km > bestLong ? esc(fmt(farthest.d)) + ' ' + farthest.d.getFullYear() : bestLong ? 'di program ini' : 'sebelum program'}</span></div>
         <div class="tile"><span>Perkiraan finis</span><b>${pc.predict ? esc(hms(pc.predict)) : '—'}</b><span>${pc.predict ? 'dari waktu 5K' : 'isi waktu 5K di Profil'}</span></div>
       </div>
       <h2>Target vs selesai per minggu</h2>
       <div class="card"><div class="leg"><span><i style="background:var(--line)"></i>Target</span><span><i style="background:var(--red)"></i>Selesai</span></div><div class="fig" id="f-week"></div><p class="readout" id="r-week">Ketuk batang untuk lihat angkanya.</p></div>
       <h2>Perjalanan long run</h2>
       <div class="card"><div class="leg"><span><i style="background:var(--red2);height:3px"></i>Rencana</span><span><i style="background:var(--red)"></i>Selesai</span></div><div class="fig" id="f-long"></div><p class="readout" id="r-long">Garis putus-putus: jarak target ${esc(P.goal.label)}.</p></div>
+      ${mKeys.length > 1 ? `<h2>Km per bulan</h2>
+      <div class="card"><div class="fig" id="f-month" style="height:180px"></div><p class="readout" id="r-month">Ketuk batang untuk lihat angkanya.</p></div>` : ''}
       <h2>Catatan lari</h2>
-      <div class="card scroll">${rows.length ? `<table><thead><tr><th>Tanggal</th><th>Sesi</th><th class="n">Km</th><th class="n">Waktu</th><th class="n">Pace</th></tr></thead><tbody>${rows.slice(-12).reverse().map(r => `<tr><td>${esc(fmt(r.d))}</td><td>${esc(r.t)}</td><td class="n">${nf(r.km)}</td><td class="n">${r.sec ? esc(hms(r.sec)) : '–'}</td><td class="n">${r.sec && r.km ? esc(mmss(r.sec / r.km)) : '–'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">Belum ada lari yang dicentang. Tandai sesi di Hari ini atau Jadwal, dan catat jarak & waktunya.</p>'}</div>`;
+      <div class="card">${rows.length ? `<p class="small muted" style="margin:0 0 8px">${histN} lari · ${nf(Math.round(histKm * 10) / 10)} km sejak ${esc(fmt(rows[0].d))} ${rows[0].d.getFullYear()}</p><div class="scroll logs"><table><thead><tr><th>Tanggal</th><th>Sesi</th><th class="n">Km</th><th class="n">Waktu</th><th class="n">Pace</th></tr></thead><tbody>${rows.slice().reverse().map(r => `<tr><td>${esc(fmt(r.d))}${r.d.getFullYear() !== TODAY.getFullYear() ? ' ' + String(r.d.getFullYear()).slice(2) : ''}</td><td>${esc(r.t)}${r.n > 1 ? ` <span class="muted">(${r.n}×)</span>` : ''}</td><td class="n">${nf(Math.round(r.km * 100) / 100)}</td><td class="n">${r.sec ? esc(hms(r.sec)) : '–'}</td><td class="n">${r.sec && r.km ? esc(mmss(r.sec / r.km)) : '–'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">Belum ada catatan lari. Tandai sesi di Hari ini dan isi jarak & waktunya, atau impor riwayat dari Strava.</p>'}
+      <button class="btn sm ghost" data-act="goimport" style="margin-top:10px">Impor riwayat dari Strava</button></div>`;
+    if (mKeys.length > 1) chart('f-month', (Wd, H) => {
+      const ml = 28, mb = 20, mt = 6, n = mKeys.length, bw = (Wd - ml - 4) / n;
+      const max = Math.max(10, ...mKeys.map(k => months[k] || 0)) * 1.12;
+      const y = v => H - mb - (v / max) * (H - mb - mt); let s = '';
+      const step = max > 120 ? 40 : max > 60 ? 20 : max > 30 ? 10 : 5;
+      for (let t = 0; t <= max; t += step) s += `<line x1="${ml}" x2="${Wd}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${ml - 6}" y="${y(t) + 4}" text-anchor="end">${t}</text>`;
+      const every = Math.max(1, Math.ceil(n / (Wd < 480 ? 6 : 12)));
+      mKeys.forEach((k, i) => {
+        const X = ml + i * bw, v = months[k] || 0;
+        if (v) s += `<rect x="${X + bw * .18}" width="${bw * .64}" y="${y(v)}" height="${y(0) - y(v)}" rx="2" fill="${k >= pStart.slice(0, 7) ? 'var(--red)' : 'var(--red2)'}"/>`;
+        if (i % every === 0 || i === n - 1) s += `<text x="${X + bw / 2}" y="${H - 5}" text-anchor="middle">${BLN[Number(k.slice(5)) - 1].slice(0, 3)}</text>`;
+        s += `<rect data-m="${k}" data-v="${Math.round(v * 10) / 10}" x="${X}" width="${bw}" y="0" height="${H - mb}" fill="transparent" style="cursor:pointer"/>`;
+      });
+      return s;
+    });
     chart('f-week', (Wd, H) => {
       const ml = 28, mb = 20, mt = 6, n = P.weeks.length, bw = (Wd - ml - 4) / n;
       const max = Math.max(10, ...P.weeks.map(w => w.km), ...wkDone.filter(x => x != null)) * 1.1;
@@ -436,6 +463,48 @@
       <div class="card small"><p style="margin-top:0"><b>iPhone:</b> buka di Safari → tombol Share (kotak panah ke atas) → <b>Add to Home Screen</b> → Add. Setelah itu buka ${esc(APP)} dari ikon di Home Screen dan masuk sekali lagi di sana.</p><p style="margin-bottom:0"><b>Android:</b> buka di Chrome → menu ⋮ → <b>Install app</b> / Tambahkan ke layar utama.</p></div>`;
   }
 
+  /* ---------- impor Strava ---------- */
+  let imp = null; // { busy, err, res, done }
+  function impHTML() {
+    const L = logMap(), last = Object.keys(L).filter(k => L[k] && L[k].src === 'strava').sort().pop();
+    let st = '';
+    if (imp && imp.busy) st = '<p><b>Membaca file…</b></p>';
+    else if (imp && imp.err) st = `<div class="banner err"><span>${esc(imp.err)}</span></div>`;
+    else if (imp && imp.res) {
+      const r = imp.res;
+      st = r.count ? `<div class="imp"><p style="margin:0 0 8px"><b>Ditemukan ${r.count} lari</b> di ${r.days} hari · ${nf(r.totalKm)} km<br>${esc(fmt(pd(r.from)))} ${r.from.slice(0, 4)} – ${esc(fmt(pd(r.to)))} ${r.to.slice(0, 4)}${r.walks ? `<br><span class="muted">${r.walks} aktivitas dilewati karena lebih mirip jalan/hiking (lebih lambat dari 10:00/km dengan banyak berhenti).</span>` : ''}</p><p class="muted" style="margin:0 0 10px">Jarak & waktu di tanggal yang sama akan diganti data Strava. Sesi lari${prof().sport && prof().sport.on ? ' & ' + esc(prof().sport.name) : ''} di jadwal yang sudah dilakukan otomatis dicentang.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm red" data-act="impsave">Simpan ke ${esc(APP)}</button><button class="btn sm ghost" data-act="impcancel">Batal</button></div></div>`
+        : '<div class="banner err"><span>Tidak ada aktivitas lari di file ini.</span></div>';
+    } else if (imp && imp.done) st = `<div class="banner"><span>${esc(imp.done)}</span></div>`;
+    return `<p style="margin-top:0">Masukkan seluruh riwayat larimu dari Strava sekaligus. File diproses di HP-mu saja.</p>
+      <ol class="list" style="padding-left:18px"><li>Buka <b>strava.com</b> di browser → <b>Settings</b> → <b>My Account</b> → <b>Download or Delete Your Account</b> → <b>Get Started</b> → <b>Request Your Archive</b>.</li>
+      <li>Tunggu email dari Strava (biasanya beberapa menit sampai beberapa jam), lalu unduh file <b>.zip</b>-nya.</li>
+      <li>Ketuk tombol di bawah dan pilih file ZIP itu (atau <b>activities.csv</b> di dalamnya).</li></ol>
+      ${st}
+      <label class="btn ghost" style="margin-top:8px;display:inline-flex;cursor:pointer">Pilih file Strava (.zip / .csv)<input type="file" id="impfile" accept=".zip,.csv,application/zip,text/csv" hidden></label>
+      ${last ? `<p class="muted" style="margin:10px 0 0">Data Strava terakhir di ${esc(APP)}: ${esc(fmt(pd(last)))} ${last.slice(0, 4)}. Impor ulang kapan saja; data yang sama tidak akan dobel.</p>` : ''}`;
+  }
+  function refreshImp() { const h = document.getElementById('impor'); if (h && h.nextElementSibling) h.nextElementSibling.innerHTML = impHTML(); }
+  document.addEventListener('change', async e => {
+    if (e.target.id !== 'impfile') return; const f = e.target.files && e.target.files[0]; if (!f) return;
+    imp = { busy: true }; refreshImp();
+    try { imp = { res: await StravaImport.readFile(f) }; } catch (err) { imp = { err: err.message || 'File tidak bisa dibaca.' }; }
+    refreshImp();
+  });
+  function applyImport(r) {
+    const P = getPlan(), p = prof(), sp = p.sport && p.sport.on ? String(p.sport.name || '').toLowerCase().trim() : '';
+    let ticked = 0;
+    Store.save(d => {
+      d.logs = d.logs || {}; d.done = d.done || {};
+      for (const k in r.logs) d.logs[k] = r.logs[k];
+      for (const wk of P.weeks) for (const x of wk.days) { const k = key(x.d); for (const it of x.items) {
+        if (d.done[it.id]) continue;
+        if (isRunK(it.k) && r.logs[k]) { d.done[it.id] = 1; ticked++; }
+        else if (it.k === 'sport' && sp && (r.other[k] || []).some(t => t.includes(sp) || sp.includes(t))) { d.done[it.id] = 1; ticked++; }
+      } }
+    });
+    return ticked;
+  }
+
   /* ---------- profil ---------- */
   let delArm = 0;
   function renderProfile() {
@@ -464,6 +533,8 @@
         ${p.sport && p.sport.on ? `<dt>${esc(p.sport.name)}</dt><dd>${esc(HARI[p.sport.day])} ${esc(p.sport.time || '')}</dd>` : ''}
         ${(p.breaks || []).map(b => `<dt>${esc(b.label || 'Libur')}</dt><dd>${esc(fmt(pd(b.from)))} – ${esc(fmt(pd(b.to)))}</dd>`).join('')}
       </dl></div>
+      <h2 id="impor">Impor dari Strava</h2>
+      <div class="card small">${impHTML()}</div>
       <h2>Data</h2>
       <div class="card small"><p style="margin-top:0">${Store.mode === 'cloud' ? 'Jadwal, centang, dan catatan larimu tersimpan di akun Google-mu dan hanya bisa dibaca olehmu.' : 'Data tersimpan di perangkat ini saja. Masuk dengan Google supaya aman dan bisa dibuka di HP lain.'}</p>
       <button class="btn sm ghost" data-act="delete">${delArm && Date.now() - delArm < 5000 ? 'Yakin? Ketuk lagi untuk hapus semua' : 'Hapus semua data saya'}</button></div>
@@ -514,6 +585,9 @@
     else if (act === 'addbrk') { wz.breaks = wz.breaks || []; wz.breaks.push({ label: '', from: '', to: '' }); renderWizard(); }
     else if (act === 'delbrk') { wz.breaks.splice(Number(a.dataset.i), 1); renderWizard(); }
     else if (act === 'logout') { await Store.signOut(); location.hash = ''; }
+    else if (act === 'goimport') { location.hash = 'profil'; setTimeout(() => { const h = document.getElementById('impor'); if (h) h.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 60); }
+    else if (act === 'impcancel') { imp = null; refreshImp(); }
+    else if (act === 'impsave' && imp && imp.res) { const r = imp.res; const t = applyImport(r); imp = { done: `${r.count} lari (${nf(r.totalKm)} km) tersimpan${t ? `, ${t} sesi jadwal dicentang` : ''}. Lihat di tab Progres.` }; renderApp(); }
     else if (act === 'dismiss') { Store.error = ''; Store.notice = ''; route(); }
     else if (act === 'install' && deferredInstall) { deferredInstall.prompt(); deferredInstall = null; route(); }
     else if (act === 'share') {
@@ -564,6 +638,8 @@
 
   /* ---------- chart readout ---------- */
   document.addEventListener('click', e => {
+    const m = e.target.closest('#f-month rect[data-m]');
+    if (m) { const k = m.dataset.m; $('#r-month').textContent = `${BLN[Number(k.slice(5)) - 1]} ${k.slice(0, 4)}: ${nf(Number(m.dataset.v))} km`; return; }
     const r = e.target.closest('#f-week rect[data-w]'); if (!r) return;
     const P = getPlan(), i = Number(r.dataset.w), w = P.weeks[i];
     $('#r-week').textContent = `Minggu ${i + 1} (${w.phase}, ${fmt(w.start)}): target ${nf(w.km)} km, long run ${nf(w.longKm)} km · selesai ${i <= curWeekIdx() ? nf(weekDone(w)) + ' km' : 'belum berjalan'}`;
